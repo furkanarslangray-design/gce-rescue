@@ -1,0 +1,44 @@
+name: Patch repair IAM check
+
+on:
+  push:
+    branches:
+      - tmp/patch-repair-iam
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Commit repair.py change to PR branch
+        run: |
+          git fetch origin fix/check-disk-permissions
+          git checkout fix/check-disk-permissions
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('gce_rescue_v2/orchestration/repair.py')
+          s = p.read_text()
+          old = """        runner.add(IAMPermissionsValidator(
+                      self.compute, self.project, self.zone, self.vm_name,
+                      tracking_label=self._ua('val-iam')
+                  ))"""
+          new = """        runner.add(IAMPermissionsValidator(
+                      self.compute, self.project, self.zone, self.vm_name,
+                      tracking_label=self._ua('val-iam'),
+                      resize_planned=bool(
+                          self.config.resize_disk_gb and self.config.resize_disk_gb > 0
+                      ),
+                  ))"""
+          assert old in s, 'validation block not found'
+          p.write_text(s.replace(old, new, 1))
+          PY
+          git config user.name "furkanarslangray-design"
+          git config user.email "243081593+furkanarslangray-design@users.noreply.github.com"
+          git add gce_rescue_v2/orchestration/repair.py
+          git commit -m "fix: require resize permission when repair plans a resize"
+          git push origin fix/check-disk-permissions
